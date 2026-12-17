@@ -2,6 +2,7 @@ aclocal
 advapi
 appdir
 appimage
+archs
 argparse
 autobuild
 autoinstall

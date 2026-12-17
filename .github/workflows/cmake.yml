@@ -54,6 +54,7 @@ jobs:
           cmake_universal "$(echo "${src}"/spdlog-*)" -DSPDLOG_BUILD_EXAMPLE=OFF \
             -DSPDLOG_BUILD_TESTS=OFF
           for lib in "${prefix}"/lib/*.a; do
+            echo "${lib}: $(lipo -archs "${lib}")"
             lipo "${lib}" -verify_arch arm64 x86_64
           done
           echo "DEPS_PREFIX=${prefix}" >> "${GITHUB_ENV}"
@@ -72,6 +73,7 @@ jobs:
           count=0
           while IFS= read -r -d '' file; do
             if file -b "${file}" | grep -q '^Mach-O'; then
+              echo "${file}: $(lipo -archs "${file}")"
               lipo "${file}" -verify_arch arm64 x86_64
               count=$((count + 1))
             fi
