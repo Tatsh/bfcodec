@@ -6,7 +6,7 @@ concurrency:
 jobs:
   build-macos:
     name: Build (macOS)
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     permissions:
       attestations: write
       contents: write
@@ -17,14 +17,68 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install deps
-        run: brew install libplist libzip nlohmann-json spdlog
+        run: brew install nlohmann-json
+      # Homebrew bottles on the Arm64 runner have arm64 only, so the compiled dependencies are
+      # built as static libraries for both architectures from the sources of the current Homebrew
+      # formulae.
+      - name: Build universal dependencies
+        run: |
+          prefix="${RUNNER_TEMP}/deps"
+          src="${RUNNER_TEMP}/src"
+          mkdir -p "${src}"
+          fetch() {
+            local url
+            url=$(curl -fsSL "https://formulae.brew.sh/api/formula/$1.json" | jq -r .urls.stable.url)
+            curl -fsSL "${url}" | tar -xf - -C "${src}"
+          }
+          cmake_universal() {
+            cmake -S "$1" -B "$1/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DBUILD_SHARED_LIBS=OFF \
+              -DCMAKE_INSTALL_PREFIX="${prefix}" -DCMAKE_PREFIX_PATH="${prefix}" "${@:2}"
+            cmake --build "$1/build" --target install
+          }
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          fetch libplist
+          (
+            cd "${src}"/libplist-*/ &&
+              ./configure --prefix="${prefix}" --disable-dependency-tracking --disable-shared \
+                --without-cython CFLAGS='-arch arm64 -arch x86_64 -O2' \
+                CXXFLAGS='-arch arm64 -arch x86_64 -O2' LDFLAGS='-arch arm64 -arch x86_64' &&
+              make -j"$(sysctl -n hw.ncpu)" install
+          )
+          fetch libzip
+          cmake_universal "$(echo "${src}"/libzip-*)" -DBUILD_DOC=OFF -DBUILD_EXAMPLES=OFF \
+            -DBUILD_OSSFUZZ=OFF -DBUILD_REGRESS=OFF -DBUILD_TOOLS=OFF -DENABLE_GNUTLS=OFF \
+            -DENABLE_LZMA=OFF -DENABLE_MBEDTLS=OFF -DENABLE_OPENSSL=OFF -DENABLE_ZSTD=OFF
+          fetch spdlog
+          cmake_universal "$(echo "${src}"/spdlog-*)" -DSPDLOG_BUILD_EXAMPLE=OFF \
+            -DSPDLOG_BUILD_TESTS=OFF
+          lipo -verify_arch arm64 x86_64 "${prefix}"/lib/*.a
+          echo "DEPS_PREFIX=${prefix}" >> "${GITHUB_ENV}"
+          echo "PKG_CONFIG_PATH=${prefix}/lib/pkgconfig" >> "${GITHUB_ENV}"
       - env:
           BUILD_TYPE: ${{ matrix.build-type }}
         run: |
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCPACK_SYSTEM_NAME=Darwin-universal \
+            -DCMAKE_PREFIX_PATH="$DEPS_PREFIX" \
             --install-prefix "$GITHUB_WORKSPACE/build/prefix"
           cmake --build build --config "$BUILD_TYPE" --verbose
           cmake --install "$GITHUB_WORKSPACE/build" --config "$BUILD_TYPE" --verbose
+      - name: Verify universal binaries
+        run: |
+          count=0
+          while IFS= read -r -d '' file; do
+            if file -b "${file}" | grep -q '^Mach-O'; then
+              lipo -verify_arch arm64 x86_64 "${file}"
+              count=$((count + 1))
+            fi
+          done < <(find build/prefix -type f -print0)
+          if [[ ${count} -eq 0 ]]; then
+            echo '::error::No Mach-O files were installed.'
+            exit 1
+          fi
+          echo "${count} Mach-O files are universal."
       - name: Package
         env:
           BUILD_TYPE: ${{ matrix.build-type }}
@@ -35,7 +89,7 @@ jobs:
         uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         with:
           if-no-files-found: error
-          name: bfcodec-${{ matrix.build-type }}-${{ matrix.os }}
+          name: bfcodec-${{ matrix.build-type }}-Darwin-universal
           path: |
             ${{github.workspace}}/bfcodec-*.zip
       - name: Attest
@@ -56,7 +110,6 @@ jobs:
       fail-fast: false
       matrix:
         build-type: [Debug, Release]
-        os: [macos-latest, macos-15-intel]
   build-msys:
     name: Build (MSYS2)
     runs-on: ${{ matrix.sys.runner }}

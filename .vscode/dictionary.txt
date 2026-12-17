@@ -17,6 +17,7 @@ bswap
 buildsystems
 byteswap
 calcsize
+cflags
 cfuuid
 cgbi
 choco
@@ -29,6 +30,7 @@ coveragerc
 coverallsapp
 cpack
 ctest
+cxxflags
 cython
 dargparse
 dashcam
@@ -37,6 +39,7 @@ dcmake
 dcoverage
 dcpack
 declspec
+denable
 destdir
 djson
 dllexport
@@ -62,6 +65,7 @@ fsafe
 fvisibility
 ghidra
 gmock
+gnutls
 goodjbt
 goodrb
 graphviz
@@ -98,11 +102,13 @@ libsonnet
 libspdlog
 libzip
 linuxdeploy
+lipo
 lzma
 macports
 mainpage
 mandir
 matchall
+mbedtls
 mdfile
 memcpy
 mktemp
@@ -115,6 +121,7 @@ msys
 msystem
 mulist
 mypy
+ncpu
 ndebug
 nlohmann
 nojekyll
@@ -124,6 +131,7 @@ nullptr
 numpydoc
 objc
 oneline
+ossfuzz
 otool
 pacboy
 pipx
